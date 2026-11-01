@@ -37,13 +37,16 @@ def hangeul_eok(v):
 
 
 class Naver:
+    BLOCK_AFTER = 5  # 연속 실패 요청 수가 이만큼이면 접속이 막힌 것으로 보고 캐시만 사용
+
     def __init__(self, cache_dir, workers=12):
         self.cache_dir = cache_dir
         os.makedirs(cache_dir, exist_ok=True)
         self.session = requests.Session()
         self.workers = workers
-        self.blocked = False  # 프록시가 접속을 막으면 이후 요청은 캐시만 사용
-        self.misses = 0
+        self.blocked = False  # 요청이 연속으로 실패하면(접속 차단 등) 이후 요청은 캐시만 사용
+        self.misses = 0       # 재시도 후에도 받지 못한 요청 수(캐시 전용 모드에서 건너뛴 요청 포함)
+        self.fail_streak = 0
 
     def get(self, path, **params):
         key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
@@ -61,16 +64,18 @@ class Naver:
                     data = r.json()
                     with open(fp, "w", encoding="utf-8") as f:
                         json.dump(data, f, ensure_ascii=False)
+                    self.fail_streak = 0
                     return data
                 if r.status_code in (400, 404):
+                    self.fail_streak = 0
                     return None
-            except requests.exceptions.ProxyError:
-                self.blocked = True
-                self.misses += 1
-                return None
             except (requests.RequestException, ValueError):
-                pass
+                pass  # 프록시 오류도 일시적일 수 있으니 다른 네트워크 오류처럼 재시도
             time.sleep(2 ** attempt)
+        self.misses += 1
+        self.fail_streak += 1
+        if self.fail_streak >= self.BLOCK_AFTER:
+            self.blocked = True
         return None
 
     def pmap(self, fn, items):

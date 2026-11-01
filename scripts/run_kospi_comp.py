@@ -27,6 +27,17 @@ from leader.naver import Naver  # noqa: E402
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
+KEY_INPUTS = ["ret_1w", "ret_12w", "ret_25w", "high52_gap", "inst_net_20d", "frgn_net_20d", "frgn_ratio_chg",
+              "roe", "op_growth"]
+
+
+def data_gaps(uni, limit=0.10):
+    """핵심 입력값의 결측 비율이 limit를 넘는 항목 {열: 비율}. 정상 실행은 1~2% 수준."""
+    n = len(uni) or 1
+    shares = {c: sum(s.get(c) is None for s in uni) / n for c in KEY_INPUTS}
+    return {c: round(v, 2) for c, v in shares.items() if v > limit}
+
+
 def main():
     load_dotenv()
     ap = argparse.ArgumentParser()
@@ -49,6 +60,10 @@ def main():
 
     # 모듈 1: COMP
     uni = universe.build(nv, log, markets=C.MARKETS)
+    gaps = data_gaps(uni)
+    if gaps or nv.blocked:
+        log(f"네이버 데이터 누락으로 중단(받지 못한 요청 {nv.misses}건, 누락 비율 {gaps}) — 결과를 만들지 않음")
+        return 1
     df = comp.score(uni, kospi_ret, date.fromisoformat(as_of))
     n_mid, n_cand = (df["comp"] >= C.COMP_REPORT).sum(), (df["comp"] >= C.COMP_FSCORE).sum()
     log(f"COMP 계산 {len(df)}종목 · {C.COMP_REPORT}점 이상 {n_mid} · {C.COMP_FSCORE}점 이상 {n_cand}")
@@ -98,4 +113,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
