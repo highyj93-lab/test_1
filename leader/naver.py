@@ -39,8 +39,10 @@ def hangeul_eok(v):
 class Naver:
     BLOCK_AFTER = 5  # 연속 실패 요청 수가 이만큼이면 접속이 막힌 것으로 보고 캐시만 사용
 
-    def __init__(self, cache_dir, workers=12):
+    def __init__(self, cache_dir, workers=12, until=None):
+        """until: 'YYYY-MM-DD'. 이 날짜 이후의 일별 행(장중 미완성 봉 등)은 prices·trend에서 뺀다."""
         self.cache_dir = cache_dir
+        self.until = until
         os.makedirs(cache_dir, exist_ok=True)
         self.session = requests.Session()
         self.workers = workers
@@ -100,11 +102,15 @@ class Naver:
                 "high": num(x.get("highPrice")),
                 "volume": num(x.get("accumulatedTradingVolume")) or 0.0,
             }
-        return [out[k] for k in sorted(out)]
+        return [out[k] for k in sorted(out) if self.until is None or k <= self.until]
 
     def trend(self, code, days=20):
-        """Investor net-buy quantities per day (newest first)."""
-        return self.get(f"stock/{code}/trend", pageSize=days) or []
+        """Investor net-buy quantities per day (newest first), until 이후 행 제외."""
+        if self.until is None:
+            return self.get(f"stock/{code}/trend", pageSize=days) or []
+        cut = self.until.replace("-", "")
+        rows = self.get(f"stock/{code}/trend", pageSize=days + 1) or []
+        return [r for r in rows if str(r.get("bizdate", "")) <= cut][:days]
 
     def integration(self, code):
         return self.get(f"stock/{code}/integration")
