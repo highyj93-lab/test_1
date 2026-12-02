@@ -1,0 +1,5 @@
+{
+  "name": "neon-city",
+  "owner": { "name": "highyj93-lab" },
+  "plugins": [{ "name": "neon-city", "source": "./" }]
+}
