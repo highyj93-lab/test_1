@@ -37,13 +37,18 @@ def hangeul_eok(v):
 
 
 class Naver:
-    def __init__(self, cache_dir, workers=12):
+    BLOCK_AFTER = 5  # 연속 실패 요청 수가 이만큼이면 접속이 막힌 것으로 보고 캐시만 사용
+
+    def __init__(self, cache_dir, workers=12, until=None):
+        """until: 'YYYY-MM-DD'. 이 날짜 이후의 일별 행(장중 미완성 봉 등)은 prices·trend에서 뺀다."""
         self.cache_dir = cache_dir
+        self.until = until
         os.makedirs(cache_dir, exist_ok=True)
         self.session = requests.Session()
         self.workers = workers
-        self.blocked = False  # 프록시가 접속을 막으면 이후 요청은 캐시만 사용
-        self.misses = 0
+        self.blocked = False  # 요청이 연속으로 실패하면(접속 차단 등) 이후 요청은 캐시만 사용
+        self.misses = 0       # 재시도 후에도 받지 못한 요청 수(캐시 전용 모드에서 건너뛴 요청 포함)
+        self.fail_streak = 0
 
     def get(self, path, **params):
         key = path + "?" + "&".join(f"{k}={v}" for k, v in sorted(params.items()))
@@ -61,16 +66,18 @@ class Naver:
                     data = r.json()
                     with open(fp, "w", encoding="utf-8") as f:
                         json.dump(data, f, ensure_ascii=False)
+                    self.fail_streak = 0
                     return data
                 if r.status_code in (400, 404):
+                    self.fail_streak = 0
                     return None
-            except requests.exceptions.ProxyError:
-                self.blocked = True
-                self.misses += 1
-                return None
             except (requests.RequestException, ValueError):
-                pass
+                pass  # 프록시 오류도 일시적일 수 있으니 다른 네트워크 오류처럼 재시도
             time.sleep(2 ** attempt)
+        self.misses += 1
+        self.fail_streak += 1
+        if self.fail_streak >= self.BLOCK_AFTER:
+            self.blocked = True
         return None
 
     def pmap(self, fn, items):
@@ -95,11 +102,15 @@ class Naver:
                 "high": num(x.get("highPrice")),
                 "volume": num(x.get("accumulatedTradingVolume")) or 0.0,
             }
-        return [out[k] for k in sorted(out)]
+        return [out[k] for k in sorted(out) if self.until is None or k <= self.until]
 
     def trend(self, code, days=20):
-        """Investor net-buy quantities per day (newest first)."""
-        return self.get(f"stock/{code}/trend", pageSize=days) or []
+        """Investor net-buy quantities per day (newest first), until 이후 행 제외."""
+        if self.until is None:
+            return self.get(f"stock/{code}/trend", pageSize=days) or []
+        cut = self.until.replace("-", "")
+        rows = self.get(f"stock/{code}/trend", pageSize=days + 1) or []
+        return [r for r in rows if str(r.get("bizdate", "")) <= cut][:days]
 
     def integration(self, code):
         return self.get(f"stock/{code}/integration")
