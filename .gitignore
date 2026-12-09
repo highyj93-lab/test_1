@@ -11,3 +11,4 @@ docs_cache/
 **/.obsidian/cache
 .trash/
 data/cache/
+.firebase/
