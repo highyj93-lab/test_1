@@ -1,0 +1,29 @@
+name: Deploy Yuseong map to Firebase Hosting
+
+on:
+  push:
+    branches: [main, master, claude/great-turing-094k08]
+    paths: ["yuseong-map/**", ".github/workflows/deploy-yuseong-map.yml"]
+  workflow_dispatch:
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env:
+          SA: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          PID: ${{ secrets.FIREBASE_PROJECT_ID }}
+        run: |
+          if [ -z "$SA" ] || [ -z "$PID" ]; then
+            echo "::error::Set repository secrets FIREBASE_SERVICE_ACCOUNT (service account JSON) and FIREBASE_PROJECT_ID."
+            exit 1
+          fi
+      - uses: FirebaseExtended/action-hosting-deploy@v0
+        with:
+          repoToken: ${{ secrets.GITHUB_TOKEN }}
+          firebaseServiceAccount: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+          projectId: ${{ secrets.FIREBASE_PROJECT_ID }}
+          entryPoint: yuseong-map
+          channelId: live
